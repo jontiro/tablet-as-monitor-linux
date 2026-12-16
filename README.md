@@ -29,7 +29,8 @@ The cable only carries a local network (USB tethering) or an ADB tunnel between 
 | --- | --- | --- |
 | 1 | USB tethering with a NetworkManager profile that never takes the default route | ✅ Tested |
 | 2 | HEVC encoding on the GPU with `ffmpeg` + VAAPI (test pattern) | ✅ Tested |
-| 3 | Virtual output: kernel `video=` + EDID, or an HDMI dummy plug | ⚠️ Untested |
+| 3 | Virtual output at runtime: generated EDID + forced connector (`force-output.sh`) | ✅ Tested |
+| 3b | Virtual output at boot (kernel `video=` + EDID) or an HDMI dummy plug | ⚠️ Untested |
 | 4 | Streaming with Sunshine (laptop) + Moonlight (tablet) | ⚠️ Untested |
 | 5 | Screen capture with `ffmpeg` `kmsgrab` | ⚠️ Untested |
 | 6 | Custom Kotlin client (video + touch + S Pen) | 🚧 Skeleton, never compiled (its NAL splitting logic was checked against a real stream through a Python port) |
@@ -59,12 +60,16 @@ cd tablet-as-monitor-linux
 
 # 2. Check that GPU encoding works (no tablet needed):
 ./scripts/stream-ffmpeg.sh --selftest
+
+# 3. Create a 2560x1600 virtual monitor on an unused HDMI connector (no reboot):
+./scripts/make-edid.py 2560 1600 -o tablet-2560x1600.bin
+sudo ./scripts/force-output.sh on HDMI-A-1 tablet-2560x1600.bin
 ```
 
 Then follow the guides in order:
 
 1. [USB connection without internet](docs/1-connection.md) ✅
-2. [Virtual output](docs/2-virtual-output.md) ⚠️
+2. [Virtual output](docs/2-virtual-output.md) ✅
 3. [Streaming with Sunshine + Moonlight](docs/3-streaming.md) ⚠️
 4. [Compositor setup (niri)](docs/4-niri.md) ⚠️
 5. [Custom client and protocol](docs/5-custom-client.md) 🚧
@@ -76,6 +81,8 @@ Then follow the guides in order:
 | `docs/` | Step-by-step guides |
 | `scripts/check-setup.sh` | Read-only diagnostics: tablet, network, routes, outputs, tools |
 | `scripts/setup-usb-tether.sh` | NetworkManager profile for the tablet's USB network |
+| `scripts/make-edid.py` | EDID generator for a virtual monitor of any resolution (VESA CVT-RB) |
+| `scripts/force-output.sh` | Turn an unused connector into a virtual monitor at runtime, and back |
 | `scripts/stream-ffmpeg.sh` | HEVC stream over TCP (test pattern or screen capture) for the custom client |
 | `config/` | Example `niri` and Sunshine configuration |
 | `android/` | Kotlin client skeleton (Gradle project, no dependencies besides Kotlin) |

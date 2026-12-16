@@ -1,6 +1,7 @@
 # 2. Virtual output
 
-**Status: ⚠️ untested.**
+**Status: ✅ runtime method tested** (niri 26.04, amdgpu, HDMI-A-1).
+The permanent kernel-parameter method and the dummy plug are untested.
 
 The compositor must see one more monitor than you have, so the tablet can show it. Some
 compositors can create virtual outputs on their own (`swaymsg create_output` in sway).
@@ -9,10 +10,45 @@ has to come from the kernel or from hardware.
 
 | Option | How | Pros | Cons |
 | --- | --- | --- | --- |
+| **0. At runtime (recommended)** | `scripts/force-output.sh`: EDID through debugfs + force the connector on | No reboot, no boot changes; on only while you use the tablet | Needs root each time |
 | A. Force a connector on | Kernel parameter `video=…e` plus an EDID file | Free, no port used | Bootloader and initramfs changes, reboot. Conflicts with anything you plug into that port |
 | B. HDMI dummy plug | An adapter that pretends to be a monitor | Works as soon as it is plugged in | Costs a few dollars, takes the HDMI port. Check it offers 2560×1600 or 1920×1200 |
 
-## Option A: force a connector on
+## Make an EDID
+
+The kernel needs an EDID (the data a monitor sends to describe its modes) for the forced
+connector. `scripts/make-edid.py` writes one for any resolution, with VESA CVT
+reduced-blanking timings:
+
+```sh
+./scripts/make-edid.py 2560 1600 -o tablet-2560x1600.bin
+./scripts/make-edid.py --check tablet-2560x1600.bin
+```
+
+## Option 0: at runtime, no reboot (tested)
+
+Requirements: `CONFIG_DEBUG_FS` and the DRM debugfs `edid_override` file (present on any
+modern kernel; check `/sys/kernel/debug/dri/*/HDMI-A-1/` as root).
+
+```sh
+sudo ./scripts/force-output.sh on HDMI-A-1 tablet-2560x1600.bin
+niri msg outputs          # HDMI-A-1 appears at 2560x1600
+sudo ./scripts/force-output.sh off HDMI-A-1
+```
+
+What it does:
+
+1. Writes the EDID to `/sys/kernel/debug/dri/N/HDMI-A-1/edid_override`.
+2. Writes `on` to `/sys/class/drm/cardN-HDMI-A-1/status`, which forces the connector to
+   "connected" and re-reads its modes.
+3. Sends a udev `change` event for the GPU. Step 2 alone emits no hotplug event, so the
+   compositor would not notice the new monitor; niri (smithay) rescans connectors on `change`.
+
+Nothing persists: a reboot undoes it, and so should `off` (not tested yet). Pick a connector that is a real but unused
+port, ideally HDMI: a forced DisplayPort connector may fail link training with nothing
+attached.
+
+## Option A: force a connector on at boot
 
 1. **Pick a disconnected connector** that is a real port on your laptop:
 
@@ -22,16 +58,12 @@ has to come from the kernel or from hardware.
 
    `HDMI-A-1` is usually the HDMI port. `DP-2`… are often the USB-C ports in DisplayPort mode.
 
-2. **Get an EDID** (the data a monitor sends to describe its modes). Recent kernels no longer
-   ship built-in EDIDs. The simplest route is to copy one from a real monitor that supports the
-   resolution you want:
+2. **Install an EDID** (see [Make an EDID](#make-an-edid); recent kernels no longer ship
+   built-in ones). Requires `CONFIG_DRM_LOAD_EDID_FIRMWARE=y`:
 
    ```sh
-   sudo mkdir -p /usr/lib/firmware/edid
-   sudo cp /sys/class/drm/card0-DP-1/edid /usr/lib/firmware/edid/tablet.bin
+   sudo install -D -m 644 tablet-2560x1600.bin /usr/lib/firmware/edid/tablet.bin
    ```
-
-   Or generate one for 2560×1600 with an EDID generator tool.
 
 3. **Include it in the initramfs**, because the GPU driver may load before the root filesystem.
    On Debian/Ubuntu, create `/etc/initramfs-tools/hooks/edid`:
