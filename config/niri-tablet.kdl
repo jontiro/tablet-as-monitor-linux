@@ -1,0 +1,29 @@
+// Example niri configuration for a tablet used as a virtual output.
+// Merge these blocks into ~/.config/niri/config.kdl.
+// UNTESTED: adjust the output name to the connector you forced on
+// (see docs/2-virtual-output.md) and the position to your own layout.
+
+output "HDMI-A-1" {
+    mode "2560x1600@60"
+    // 12.4" at 2560x1600: 1.75-2 keeps text readable.
+    scale 1.75
+    // Place it next to your other monitors; check `niri msg outputs` first.
+    position x=3840 y=0
+}
+
+// Optional: a named workspace that always lives on the tablet.
+workspace "tablet" {
+    open-on-output "HDMI-A-1"
+}
+
+input {
+    // For the custom client (docs/5-custom-client.md), which exposes the
+    // tablet's touch screen and S Pen as virtual devices: keep them on the
+    // tablet's output instead of spreading them over the whole desktop.
+    touch {
+        map-to-output "HDMI-A-1"
+    }
+    tablet {
+        map-to-output "HDMI-A-1"
+    }
+}
