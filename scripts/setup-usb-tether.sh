@@ -1,26 +1,33 @@
 #!/usr/bin/env bash
-# Create a NetworkManager profile for an Android tablet's USB tethering
-# interface that NEVER becomes the default route.
+# Make an Android tablet's USB tethering network usable as a local link only:
+# it must NEVER become the laptop's default route.
 #
-# Without it, NetworkManager gives the USB link a better route metric than
+# Without this, NetworkManager gives the USB link a better route metric than
 # Wi-Fi, so all of the laptop's internet traffic goes through the tablet
 # (or nowhere, if the tablet has no internet).
 #
-# The profile is bound to the interface's MAC address, so it does not affect
-# other wired connections (Ethernet cables, phone tethering).
+# Android (Samsung at least) uses a new random MAC address every time
+# tethering starts, so the interface is identified by the tablet's USB serial
+# number instead:
+#   1. a systemd .link file (applied by udev) gives the interface a fixed name,
+#      only for this tablet; other phones and Ethernet adapters are unaffected;
+#   2. a NetworkManager profile bound to that name sets never-default.
 #
 # Usage: setup-usb-tether.sh [--dry-run] [INTERFACE]
-#   CON_NAME="My tablet" setup-usb-tether.sh   # custom profile name
+#   IFNAME=tablet0          fixed interface name to use (max 15 characters)
+#   CON_NAME="My tablet"    NetworkManager profile name
+# Step 1 writes to /etc and asks for sudo.
 set -euo pipefail
 
 CON_NAME="${CON_NAME:-Android tablet USB}"
+IFNAME="${IFNAME:-tablet0}"
 DRY_RUN=0
 IFACE=""
 
 for arg in "$@"; do
     case "$arg" in
         --dry-run) DRY_RUN=1 ;;
-        -h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         -*) echo "Unknown option: $arg" >&2; exit 2 ;;
         *) IFACE="$arg" ;;
     esac
@@ -53,7 +60,12 @@ describe_iface() {
         "$(cat "$usb/idVendor" 2>/dev/null || echo '?')"
 }
 
-command -v nmcli >/dev/null || { echo "nmcli not found: NetworkManager is required." >&2; exit 1; }
+for tool in nmcli udevadm; do
+    command -v "$tool" >/dev/null || { echo "$tool not found." >&2; exit 1; }
+done
+if [ "${#IFNAME}" -gt 15 ]; then
+    echo "IFNAME must be at most 15 characters." >&2; exit 2
+fi
 
 if [ -z "$IFACE" ]; then
     candidates=()
@@ -77,35 +89,69 @@ fi
 [ -e "/sys/class/net/$IFACE" ] || { echo "Interface $IFACE does not exist." >&2; exit 1; }
 is_tether_iface "$IFACE" || echo "Warning: $IFACE does not use a USB tethering driver; continuing anyway." >&2
 
-MAC="$(cat "/sys/class/net/$IFACE/address")"
-echo "Interface: $(describe_iface "$IFACE")"
-echo "MAC:       $MAC"
-echo "Profile:   $CON_NAME"
+SERIAL="$(udevadm info -q property -p "/sys/class/net/$IFACE" | sed -n 's/^ID_SERIAL_SHORT=//p')"
+if [ -z "$SERIAL" ]; then
+    echo "The device on $IFACE reports no USB serial number, so it cannot be identified reliably." >&2
+    exit 1
+fi
 
+LINK_FILE="/etc/systemd/network/10-${IFNAME}.link"
+echo "Interface:  $(describe_iface "$IFACE")"
+echo "USB serial: $SERIAL"
+echo "Fixed name: $IFNAME  ($LINK_FILE)"
+echo "Profile:    $CON_NAME"
+echo
+
+# 1. Fixed interface name for this tablet only.
+LINK_CONTENT="# Fixed interface name for an Android tablet's USB tethering network,
+# matched by USB serial because the MAC address changes on every connection.
+# Written by tablet-as-monitor-linux/scripts/setup-usb-tether.sh.
+[Match]
+Property=ID_SERIAL_SHORT=$SERIAL
+
+[Link]
+Name=$IFNAME"
+
+if [ "$DRY_RUN" -eq 1 ]; then
+    echo "[dry-run] would write $LINK_FILE:"
+    printf '%s\n' "$LINK_CONTENT" | sed 's/^/    /'
+else
+    # Never pipe data into sudo: while it authenticates (e.g. PAM modules like
+    # howdy without a terminal) it may consume part of stdin.
+    tmp="$(mktemp)"
+    trap 'rm -f "$tmp"' EXIT
+    printf '%s\n' "$LINK_CONTENT" > "$tmp"
+    sudo install -m 644 "$tmp" "$LINK_FILE"
+    sudo udevadm control --reload
+    if ! sudo cmp -s "$tmp" "$LINK_FILE"; then
+        echo "Error: $LINK_FILE does not match what was written." >&2
+        exit 1
+    fi
+fi
+
+# 2. NetworkManager profile bound to that name, never the default route.
 SETTINGS=(
-    ethernet.mac-address "$MAC"
+    connection.interface-name "$IFNAME"
+    ethernet.mac-address ""
     ipv4.method auto ipv4.never-default yes
     ipv6.method auto ipv6.never-default yes
     connection.autoconnect-priority 10
 )
-
-if nmcli -t -f NAME connection show | grep -Fxq "$CON_NAME"; then
+# Capture first: `nmcli | grep -q` can fail under pipefail when grep exits early.
+profiles="$(nmcli -t -f NAME connection show)"
+if printf '%s\n' "$profiles" | grep -Fxq "$CON_NAME"; then
     run nmcli connection modify "$CON_NAME" "${SETTINGS[@]}"
 else
     run nmcli connection add type ethernet con-name "$CON_NAME" "${SETTINGS[@]}"
 fi
-run nmcli connection up "$CON_NAME" ifname "$IFACE"
 
 [ "$DRY_RUN" -eq 1 ] && exit 0
 
-TABLET_IP="$(nmcli -g DHCP4.OPTION device show "$IFACE" | tr '|' '\n' \
-    | sed -n 's/^ *dhcp_server_identifier = \([0-9.]*\).*/\1/p' | head -n1)"
-LAPTOP_IP="$(ip -4 -br addr show dev "$IFACE" | awk '{print $3}' | cut -d/ -f1)"
-
 echo
-echo "Laptop IP on the cable: ${LAPTOP_IP:-unknown}"
-echo "Tablet IP:              ${TABLET_IP:-unknown}"
-echo "Default route:          $(ip route show default | head -n1)"
-echo
-echo "Note: some tablets use a new random MAC each time tethering starts."
-echo "If the default route goes through $IFACE again after reconnecting, run this script again."
+if [ "$IFACE" = "$IFNAME" ]; then
+    run nmcli connection up "$CON_NAME" ifname "$IFNAME"
+    echo "Default route: $(ip route show default | head -n1)"
+else
+    echo "Done. The name applies the next time the interface appears:"
+    echo "turn USB tethering off and on again on the tablet, then run scripts/check-setup.sh."
+fi

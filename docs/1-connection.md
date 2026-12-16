@@ -24,28 +24,33 @@ When the tethering interface comes up, NetworkManager gives it a better route me
 than Wi-Fi (600). From that moment **all of the laptop's internet traffic goes through the
 tablet**. If the tablet has no internet, the laptop goes offline.
 
-`scripts/setup-usb-tether.sh` creates a NetworkManager profile that:
+Android (Samsung at least) also uses a **new random MAC address every time tethering
+starts**, so the interface is named `enx<MAC>` differently each time and a profile bound to
+the MAC stops matching after a reconnect. `scripts/setup-usb-tether.sh` identifies the tablet
+by its **USB serial number** instead:
 
-- matches only the tablet's interface, by MAC address, so other wired connections are not
-  affected;
-- sets `ipv4.never-default` and `ipv6.never-default`, so the cable is only used to talk to
-  the tablet.
+1. A systemd `.link` file (`/etc/systemd/network/10-tablet0.link`, applied by udev, no
+   systemd-networkd needed) gives the interface a fixed name, `tablet0`, only for that serial
+   number. Other phones and Ethernet adapters keep their usual names.
+2. A NetworkManager profile bound to `tablet0` sets `ipv4.never-default` and
+   `ipv6.never-default`, so the cable is only used to talk to the tablet.
 
 ```sh
 ./scripts/setup-usb-tether.sh --dry-run   # show what it would do
-./scripts/setup-usb-tether.sh             # do it
-CON_NAME="My tablet" ./scripts/setup-usb-tether.sh enx0123456789ab   # explicit name and interface
+./scripts/setup-usb-tether.sh             # do it (asks for sudo to write the .link file)
+IFNAME=tab0 CON_NAME="My tablet" ./scripts/setup-usb-tether.sh enx0123456789ab   # custom names
 ```
 
-It prints the laptop's and the tablet's IP on the cable. To undo it:
+The new name applies the next time the interface appears: turn USB tethering off and on
+again on the tablet. `./scripts/check-setup.sh` then shows `tablet0` and the default route
+via Wi-Fi.
+
+To undo it:
 
 ```sh
+sudo rm /etc/systemd/network/10-tablet0.link
 nmcli connection delete "Android tablet USB"
 ```
-
-Some tablets generate a new random MAC address each time tethering starts. If after
-reconnecting the default route goes through the tablet again (`check-setup.sh` warns about
-it), run the script again.
 
 ## ADB over USB (alternative)
 
