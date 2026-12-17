@@ -1,12 +1,29 @@
 # tablet-as-monitor-linux
 
 Use an Android tablet as an **extended second monitor** for a Linux laptop running Wayland,
-**over a USB cable, with no internet connection**.
+**over a USB cable, with no internet connection**, including on compositors that cannot create
+virtual monitors, such as [niri](https://github.com/YaLTeR/niri).
 
 On Windows this is a one-click install (Samsung Second Screen, ASUS GlideX, spacedesk).
-On Linux there is no single app for it, but the same pieces exist. This repository
-documents how to put them together, with scripts and config examples, and includes a skeleton
-for a custom Android client with S Pen pressure support.
+On Linux there is no single app for it, but the same pieces exist. This repository is a guide
+plus small tools to put them together:
+
+- **A virtual monitor below the compositor.** `force-output.sh` turns an unused connector
+  (ideally HDMI) into a monitor with an EDID you generate, at runtime, using only kernel
+  features (DRM debugfs). No reboot, no dummy plug, no out-of-tree module, and the compositor
+  sees it as a real monitor (tested with niri; others should behave the same). This part is useful on its own: for example, for
+  anyone who wants a virtual display to stream with Sunshine.
+- **Mature streaming instead of a new app.** [Sunshine](https://github.com/LizardByte/Sunshine)
+  and [Moonlight](https://moonlight-stream.org/) do GPU encoding and low-latency streaming.
+- **The USB details nobody documents.** Samsung changes the tethering MAC address on every
+  connection; tethering takes over the laptop's default route; niri ignores a forced connector
+  until it gets a udev `change` event; Moonlight's discovery fails over USB. Each has a fix here.
+- **Automatic.** Turn on USB tethering and the monitor appears; turn it off and it should go
+  away (removal not tested yet).
+- **Local and locked down.** Nothing leaves the cable; Sunshine's web UI only answers the
+  laptop, and UPnP is off.
+
+It also includes a skeleton for a custom Android client with S Pen pressure support.
 
 > **Status: working with Sunshine + Moonlight.** The tablet works as an extended monitor with
 > touch, tested end to end on the setup below. Everything marked *untested* is a documented
@@ -48,6 +65,21 @@ AMD Radeon 880M/890M (Strix Point), Linux 7.2.
 - An Android tablet with USB tethering (*Mobile Hotspot and Tethering › USB tethering*)
   or USB debugging enabled.
 - Internet **once**, to install packages and the tablet app. Running it needs none.
+
+## Other projects
+
+If this setup does not fit, these projects solve parts of the same problem (not tested here):
+[ORD](https://github.com/debarkak/ord) (GNOME on Wayland, via Mutter),
+[UScreen](https://github.com/majmichu1/UScreen) (KDE Plasma on Wayland, with S Pen support),
+[XDisplay](https://github.com/HyntixHQ/XDisplay) (EVDI virtual displays),
+[Weylus](https://github.com/H-M-H/Weylus) (tablet as touch and pen input) and
+[Deskreen](https://github.com/pavlobu/deskreen) (streams to a web browser).
+Several older tools (VirtScreen and similar) need X11 and `xrandr`.
+
+What this repository adds is a recipe for compositors without virtual outputs that uses only
+kernel features and existing streaming tools. In exchange it is not a one-click install, it
+needs a free physical connector and `sudo`, and with Moonlight the pen works as a mouse
+(no pressure or tilt).
 
 ## Compatibility (expected, mostly untested)
 
