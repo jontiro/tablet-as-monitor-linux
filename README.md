@@ -49,6 +49,41 @@ AMD Radeon 880M/890M (Strix Point), Linux 7.2.
   or USB debugging enabled.
 - Internet **once**, to install packages and the tablet app. Running it needs none.
 
+## Compatibility (expected, mostly untested)
+
+Only the setup under [Status](#status) has been tested. This is what should carry over to
+other hardware, and what probably will not. Reports for other devices are very welcome.
+
+**Tablet or phone.** Any Android device with *USB tethering* and
+[Moonlight](https://moonlight-stream.org/) should work; most have both, though some carriers
+disable tethering on SIM models. For another resolution, install the virtual output with
+`MODE=WIDTHxHEIGHT` (for example `MODE=1920x1200`). If the device cannot decode HEVC, choose
+H.264 in Moonlight. A USB 2.0 port is enough.
+
+**Laptop or PC.**
+
+| Part | Expectation |
+| --- | --- |
+| USB network (tethering, udev `.link`, NetworkManager profile) | Should work on any distribution with NetworkManager and systemd |
+| Sunshine on AMD or Intel graphics | Should work the same way (KMS capture + VAAPI) |
+| Sunshine on NVIDIA | Needs a different encoder (NVENC) and capture method; not covered here |
+| Virtual output with `force-output.sh` | **The fragile part**, see below |
+
+The runtime virtual output needs:
+
+1. **A free physical connector**, ideally HDMI. Forcing a USB-C/DisplayPort connector with
+   nothing attached may fail link training.
+2. **A kernel driver that accepts an EDID override** through debugfs. amdgpu is tested; i915
+   should behave the same; the proprietary NVIDIA driver probably does not.
+3. **No kernel lockdown.** Distributions that enable lockdown with Secure Boot (for example
+   Ubuntu and Fedora) may block writes to debugfs. Then use the
+   [boot-time method](docs/2-virtual-output.md#option-a-force-a-connector-on-at-boot) or an
+   HDMI dummy plug, which works on any machine with an HDMI port.
+
+**Compositor.** sway and Hyprland can create headless outputs themselves, so step 2 is not
+needed there. niri needs the forced connector. GNOME and KDE should pick up the forced
+connector like a real monitor, but this has not been tried.
+
 ## Quick start
 
 ```sh
