@@ -1,6 +1,9 @@
 # 4. Compositor setup (niri)
 
-**Status: ⚠️ untested.**
+**Status: ✅ defaults tested.** niri 26.04 picked up the virtual output with no configuration:
+2560×1600 at 59.97 Hz, scale 1.75 (a 1462×914 logical desktop), placed next to the other
+monitors. Moonlight's touch input worked without `map-to-output`, because Moonlight sends it as
+an absolute mouse. Everything below is optional and untested.
 
 Once the virtual output exists, configure it like any monitor. A full example is in
 [`config/niri-tablet.kdl`](../config/niri-tablet.kdl).
@@ -16,7 +19,8 @@ output "HDMI-A-1" {
 - Check the real names and positions with `niri msg outputs` before setting `position`.
 - A scale of 1.75–2 keeps text readable on a 12.4" screen.
 - Optional: a named workspace with `open-on-output "HDMI-A-1"` for documentation or chat.
-- The virtual output stays on when the tablet is unplugged. Bind a key to turn it off and on:
+- Without the automatic service from [step 2](2-virtual-output.md#automatically-while-the-tablet-is-tethered),
+  the virtual output stays on when the tablet is unplugged. A key can at least disable it in niri:
 
   ```kdl
   binds {

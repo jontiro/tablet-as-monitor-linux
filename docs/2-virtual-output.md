@@ -1,7 +1,8 @@
 # 2. Virtual output
 
-**Status: ✅ runtime method tested** (niri 26.04, amdgpu, HDMI-A-1).
-The permanent kernel-parameter method and the dummy plug are untested.
+**Status: ✅ runtime method tested** (niri 26.04, amdgpu, HDMI-A-1), by hand and automatically
+while the tablet is tethered. Removing the output again (`off`) is untested. The kernel-parameter
+method and the dummy plug are untested.
 
 The compositor must see one more monitor than you have, so the tablet can show it. Some
 compositors can create virtual outputs on their own (`swaymsg create_output` in sway).
@@ -47,6 +48,24 @@ What it does:
 Nothing persists: a reboot undoes it, and so should `off` (not tested yet). Pick a connector that is a real but unused
 port, ideally HDMI: a forced DisplayPort connector may fail link training with nothing
 attached.
+
+### Automatically while the tablet is tethered
+
+`scripts/install-auto-output.sh` installs a systemd service bound to the tablet's network
+interface (the fixed name from [step 1](1-connection.md)). It runs `force-output.sh on` when USB
+tethering starts and `off` when it stops or the cable is unplugged. Charging the tablet without
+tethering does not create the monitor.
+
+```sh
+./scripts/install-auto-output.sh --dry-run                 # print the unit, change nothing
+sudo IFNAME=tablet0 ./scripts/install-auto-output.sh       # install and enable
+sudo ./scripts/install-auto-output.sh --uninstall
+```
+
+`CONNECTOR` (default `HDMI-A-1`) and `MODE` (default `2560x1600`) can be set the same way. The
+service runs as root, so the installer copies `force-output.sh` and a generated EDID to
+`/usr/local/lib/tablet-as-monitor/` instead of running files from your checkout.
+Tested: plugging in and tethering creates the output. Untested: removal on unplug.
 
 ## Option A: force a connector on at boot
 

@@ -8,9 +8,9 @@ On Linux there is no single app for it, but the same pieces exist. This reposito
 documents how to put them together, with scripts and config examples, and includes a skeleton
 for a custom Android client with S Pen pressure support.
 
-> **Status: work in progress.** Only the USB networking step has been tested end to end.
-> Everything marked *untested* below is a documented plan, not a verified recipe.
-> Reports and pull requests are welcome.
+> **Status: working with Sunshine + Moonlight.** The tablet works as an extended monitor with
+> touch, tested end to end on the setup below. Everything marked *untested* is a documented
+> plan, not a verified recipe. Reports and pull requests are welcome.
 
 ## Why a cable alone is not enough
 
@@ -30,8 +30,9 @@ The cable only carries a local network (USB tethering) or an ADB tunnel between 
 | 1 | USB tethering with a NetworkManager profile that never takes the default route | ✅ Tested |
 | 2 | HEVC encoding on the GPU with `ffmpeg` + VAAPI (test pattern) | ✅ Tested |
 | 3 | Virtual output at runtime: generated EDID + forced connector (`force-output.sh`) | ✅ Tested |
+| 3a | Virtual output created automatically while the tablet is tethered (`install-auto-output.sh`) | ✅ Creating tested; removal on unplug untested |
 | 3b | Virtual output at boot (kernel `video=` + EDID) or an HDMI dummy plug | ⚠️ Untested |
-| 4 | Streaming with Sunshine (laptop) + Moonlight (tablet) | ⚠️ Untested |
+| 4 | Streaming with Sunshine (laptop) + Moonlight (tablet): 2560×1600 at 60 fps, HEVC, touch | ✅ Tested |
 | 5 | Screen capture with `ffmpeg` `kmsgrab` | ⚠️ Untested |
 | 6 | Custom Kotlin client (video + touch + S Pen) | 🚧 Skeleton, never compiled (its NAL splitting logic was checked against a real stream through a Python port) |
 
@@ -61,17 +62,23 @@ cd tablet-as-monitor-linux
 # 2. Check that GPU encoding works (no tablet needed):
 ./scripts/stream-ffmpeg.sh --selftest
 
-# 3. Create a 2560x1600 virtual monitor on an unused HDMI connector (no reboot):
-./scripts/make-edid.py 2560 1600 -o tablet-2560x1600.bin
-sudo ./scripts/force-output.sh on HDMI-A-1 tablet-2560x1600.bin
+# 3. Create a 2560x1600 virtual monitor on an unused HDMI connector whenever the tablet is
+#    tethered, and remove it when tethering stops (IFNAME as chosen in step 1):
+sudo IFNAME=tablet0 ./scripts/install-auto-output.sh
+#    Or once, by hand:
+#    ./scripts/make-edid.py 2560 1600 -o tablet-2560x1600.bin
+#    sudo ./scripts/force-output.sh on HDMI-A-1 tablet-2560x1600.bin
+
+# 4. Install Sunshine, copy config/sunshine.conf to ~/.config/sunshine/, and connect
+#    with Moonlight from the tablet (see docs/3-streaming.md).
 ```
 
 Then follow the guides in order:
 
 1. [USB connection without internet](docs/1-connection.md) ✅
 2. [Virtual output](docs/2-virtual-output.md) ✅
-3. [Streaming with Sunshine + Moonlight](docs/3-streaming.md) ⚠️
-4. [Compositor setup (niri)](docs/4-niri.md) ⚠️
+3. [Streaming with Sunshine + Moonlight](docs/3-streaming.md) ✅
+4. [Compositor setup (niri)](docs/4-niri.md) ✅ (defaults; the optional tweaks are untested)
 5. [Custom client and protocol](docs/5-custom-client.md) 🚧
 
 ## Repository layout
@@ -83,6 +90,7 @@ Then follow the guides in order:
 | `scripts/setup-usb-tether.sh` | NetworkManager profile for the tablet's USB network |
 | `scripts/make-edid.py` | EDID generator for a virtual monitor of any resolution (VESA CVT-RB) |
 | `scripts/force-output.sh` | Turn an unused connector into a virtual monitor at runtime, and back |
+| `scripts/install-auto-output.sh` | systemd service: virtual monitor on while the tablet is tethered |
 | `scripts/stream-ffmpeg.sh` | HEVC stream over TCP (test pattern or screen capture) for the custom client |
 | `config/` | Example `niri` and Sunshine configuration |
 | `android/` | Kotlin client skeleton (Gradle project, no dependencies besides Kotlin) |
@@ -91,7 +99,7 @@ Then follow the guides in order:
 
 | Method | Works for | Notes |
 | --- | --- | --- |
-| USB tethering | Sunshine/Moonlight, VNC, custom client | Recommended. ~1.5 ms round trip measured over USB 2.0 |
+| USB tethering | Sunshine/Moonlight, VNC, custom client | Recommended. ~1.5–3 ms round trip measured. The Tab S7 FE's port is USB 2.0 (480 Mb/s) whatever the cable; a 30–35 Mbps stream uses a small part of it |
 | ADB over USB (`adb reverse`) | VNC, custom client (TCP only) | Does **not** work for Moonlight: its video uses UDP |
 | Wi-Fi hotspot from the laptop | Everything | No cable, but the laptop cannot join another Wi-Fi meanwhile |
 
@@ -100,8 +108,11 @@ Then follow the guides in order:
 - Expect 10–30 ms of added latency: fine for documents, chat and terminals; noticeable for
   games or drawing.
 - With Moonlight, touch acts as a mouse. True touch and pen pressure need the custom client.
-- The virtual output stays on when the tablet is unplugged; turn it off with
-  `niri msg output <NAME> off`.
+- The tablet assigns the laptop's IP on the cable, and it can change between connections.
+  Moonlight's automatic discovery (mDNS) is unreliable over USB tethering, so you may have to
+  add the laptop by IP again.
+- Without `install-auto-output.sh`, the virtual output stays on when the tablet is unplugged;
+  turn it off with `sudo ./scripts/force-output.sh off HDMI-A-1`.
 
 ## License
 
